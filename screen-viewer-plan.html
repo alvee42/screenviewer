@@ -1,0 +1,452 @@
+<meta charset="utf-8">
+<title>Screen Viewer Build Plan</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one reading column, stages run top to bottom in the order the app executes them; diagrams and tables may run wider inside their own scroll boxes. */
+:root {
+  --bg: #EDF0F4;
+  --surface: #FFFFFF;
+  --ink: #17202B;
+  --muted: #566475;
+  --line: #D2D9E2;
+  --accent: #0B6A94;
+  --accent-soft: #DCEEF6;
+  --warn: #9A5600;
+  --warn-soft: #FBEBD3;
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", Consolas, "Courier New", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #10161D; --surface: #18212B; --ink: #E3E9F0; --muted: #94A2B3; --line: #2B3745;
+    --accent: #63C3EA; --accent-soft: #15303D; --warn: #F0B45A; --warn-soft: #3A2C14;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #10161D; --surface: #18212B; --ink: #E3E9F0; --muted: #94A2B3; --line: #2B3745;
+  --accent: #63C3EA; --accent-soft: #15303D; --warn: #F0B45A; --warn-soft: #3A2C14;
+  color-scheme: dark;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.6;
+  padding-inline: 20px;
+  padding-block: 48px 80px;
+}
+.page { max-width: 780px; margin-inline: auto; display: flex; flex-direction: column; gap: 56px; }
+section { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; line-height: 1.15; }
+h1 { font-size: clamp(2rem, 6vw, 2.9rem); font-weight: 700; letter-spacing: -0.02em; }
+h2 { font-size: 1.6rem; font-weight: 700; letter-spacing: -0.01em; }
+h3 { font-size: 1.1rem; font-weight: 500; }
+p, ul, ol { margin: 0; }
+p, li { max-width: 68ch; }
+ul { padding-left: 1.2em; display: flex; flex-direction: column; gap: 6px; }
+a { color: var(--accent); }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+code { font-family: var(--font-mono); font-size: 0.88em; background: var(--accent-soft); padding: 1px 5px; border-radius: 3px; overflow-wrap: anywhere; }
+.label { font-family: var(--font-mono); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); }
+.lede { font-size: 1.15rem; color: var(--muted); }
+header { display: flex; flex-direction: column; gap: 14px; }
+
+/* verdict: the one boxed element near the top */
+.verdict { background: var(--surface); border: 1px dashed var(--accent); padding: 20px 22px; display: flex; flex-direction: column; gap: 10px; }
+.verdict strong { color: var(--accent); }
+
+.toc { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 0; list-style: none; font-family: var(--font-mono); font-size: 0.85rem; }
+
+/* pipeline strip */
+.pipe { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); }
+.pipe div { background: var(--surface); padding: 14px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.pipe b { font-family: var(--font-display); font-weight: 500; }
+.pipe span { font-size: 0.85rem; color: var(--muted); }
+
+/* step flow */
+.flow { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 0; counter-reset: step; border-left: 2px solid var(--line); margin-left: 14px; }
+.flow > li { counter-increment: step; position: relative; padding: 0 0 22px 30px; max-width: none; display: flex; flex-direction: column; gap: 6px; }
+.flow > li:last-child { padding-bottom: 0; }
+.flow > li::before {
+  content: counter(step);
+  position: absolute; left: -15px; top: 0;
+  width: 28px; height: 28px; border-radius: 50%;
+  background: var(--bg); border: 2px solid var(--accent); color: var(--accent);
+  font-family: var(--font-mono); font-size: 0.8rem; font-variant-numeric: tabular-nums;
+  display: flex; align-items: center; justify-content: center; box-sizing: border-box;
+}
+.flow > li.decision::before { border-color: var(--warn); color: var(--warn); border-radius: 4px; transform: rotate(45deg) scale(0.88); }
+.flow > li.decision::after { content: "?"; position: absolute; left: -15px; top: 0; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; color: var(--warn); font-family: var(--font-mono); font-size: 0.85rem; background: none; }
+.flow > li.decision::before { content: ""; }
+.flow p { color: var(--muted); font-size: 0.95rem; }
+.branch { display: flex; flex-wrap: wrap; gap: 6px 10px; font-size: 0.88rem; }
+.branch span { background: var(--warn-soft); color: var(--warn); font-family: var(--font-mono); font-size: 0.8rem; padding: 2px 8px; }
+.branch span.ok { background: var(--accent-soft); color: var(--accent); }
+
+/* tables */
+.scroll { overflow-x: auto; border: 1px solid var(--line); background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 0.92rem; min-width: 560px; }
+th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: 0; }
+th { font-family: var(--font-mono); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 500; }
+td:first-child { font-weight: 500; white-space: nowrap; }
+td.wrap { white-space: normal; }
+
+pre { margin: 0; font-family: var(--font-mono); font-size: 0.85rem; line-height: 1.55; padding: 16px 18px; overflow-x: auto; background: var(--surface); border: 1px solid var(--line); }
+
+.figure { display: flex; flex-direction: column; gap: 8px; }
+.figure .scroll { padding: 12px; }
+.figure svg { display: block; width: 100%; min-width: 520px; height: auto; }
+.figure svg text { font-family: var(--font-mono); font-size: 12px; fill: var(--muted); }
+.cap { font-size: 0.88rem; color: var(--muted); }
+
+.note { border-left: 3px solid var(--warn); padding: 4px 0 4px 16px; display: flex; flex-direction: column; gap: 8px; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 24px; }
+.two > div { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+</style>
+
+<div class="page">
+
+<header>
+  <span class="label">Build plan · Windows 11 · local only · 8 Oct 2026</span>
+  <h1>Screen Viewer</h1>
+  <p class="lede">A personal tool that watches one window, scrolls it for you, photographs everything that passes through, and turns the pictures into notes you can search.</p>
+</header>
+
+<section class="verdict">
+  <span class="label">Does the ask make sense?</span>
+  <p><strong>Yes.</strong> What you are describing is a scrolling screen-capture tool with an extraction step on the end. It is a well-understood problem and every part of it can run on your own machine. The capture side works on any app because it only needs pixels and a scroll wheel. It never touches the app's internals.</p>
+  <p>The hard parts are not the screenshots. They are knowing how far each scroll moved, knowing when the page has finished loading, knowing when you have hit the end, and not saving the same message five times. Most of this plan is about those four things.</p>
+</section>
+
+<nav aria-label="Contents">
+  <ul class="toc">
+    <li><a href="#pipeline">Pipeline</a></li>
+    <li><a href="#setup">Setup flow</a></li>
+    <li><a href="#loop">Capture loop</a></li>
+    <li><a href="#overlap">Overlap</a></li>
+    <li><a href="#post">Stitch and extract</a></li>
+    <li><a href="#safety">Safety</a></li>
+    <li><a href="#edge">Edge cases</a></li>
+    <li><a href="#stack">Stack and files</a></li>
+    <li><a href="#build">Build order</a></li>
+    <li><a href="#discord">Discord note</a></li>
+    <li><a href="#decisions">Your decisions</a></li>
+  </ul>
+</nav>
+
+<section id="pipeline">
+  <span class="label">Overview</span>
+  <h2>Five stages, each one restartable</h2>
+  <p>Every stage writes its results to disk before the next one starts. If extraction goes badly you rerun extraction, not the 40-minute capture.</p>
+  <div class="pipe">
+    <div><b>1. Target</b><span>Pick the window and the rectangle inside it that scrolls.</span></div>
+    <div><b>2. Calibrate</b><span>Measure how many pixels one scroll step moves in this app.</span></div>
+    <div><b>3. Capture</b><span>Scroll, wait for stillness, photograph, repeat until the end.</span></div>
+    <div><b>4. Stitch</b><span>Drop the repeated pixels and cut clean tiles between messages.</span></div>
+    <div><b>5. Extract</b><span>Read each tile into structured text, then into notes.</span></div>
+  </div>
+</section>
+
+<section id="setup">
+  <span class="label">Stage 1 and 2</span>
+  <h2>Setup flow: what you do before it runs</h2>
+  <ol class="flow">
+    <li>
+      <h3>Open the app at your starting point</h3>
+      <p>For Discord, open the channel and go to where you want capture to begin. Close the member list and any thread panel so the message column is as wide as possible. Wider text reads more accurately later.</p>
+    </li>
+    <li>
+      <h3>Start a session and name it</h3>
+      <p>Run <code>screenviewer new "discord course-notes"</code>. The name becomes the output folder.</p>
+    </li>
+    <li>
+      <h3>Pick the window</h3>
+      <p>The tool lists open top-level windows by title. You choose one, or hover over it and press the pick hotkey. The tool stores the window handle so it can confirm later that it is still photographing the same window.</p>
+    </li>
+    <li>
+      <h3>Draw the capture region</h3>
+      <p>A dimmed overlay appears on the window. You drag a rectangle around the part that scrolls: the message column only, without the server list, channel list, header bar or message box. The region is stored relative to the window, so moving the window does not break it.</p>
+    </li>
+    <li>
+      <h3>Choose direction and stop rule</h3>
+      <p>Direction is up (older) or down (newer). Stop rules are: end of content, a frame count, a time limit, or a manual stop. End of content is the default and the others act as ceilings.</p>
+    </li>
+    <li>
+      <h3>Automatic calibration</h3>
+      <p>The tool takes a frame, sends one scroll step, waits for the view to settle, takes another frame, and measures the pixel shift between them. It repeats three times and uses the median. From that it sets the steps-per-move so each new frame keeps about a quarter of the previous one. It then scrolls back to where you started.</p>
+    </li>
+    <li>
+      <h3>Find the parts that never move</h3>
+      <p>During calibration, any rows of pixels that stayed identical while everything else shifted are fixed chrome, such as a pinned date bar or a "new messages" strip. Those rows are masked out of matching and cropped out of the output.</p>
+    </li>
+    <li>
+      <h3>Confirm and arm</h3>
+      <p>You see a summary: window, region size, measured step, estimated overlap. Press Enter and a three-second countdown runs so you can take your hands off the mouse.</p>
+    </li>
+  </ol>
+</section>
+
+<section id="loop">
+  <span class="label">Stage 3</span>
+  <h2>The capture loop</h2>
+  <p>This runs unattended. Square markers are decisions.</p>
+  <ol class="flow">
+    <li class="decision">
+      <h3>Is it still safe to continue?</h3>
+      <p>Checks: target window still exists, it is still the foreground window, no pause or abort hotkey was pressed, you have not moved the mouse, and no ceiling has been reached.</p>
+      <div class="branch"><span class="ok">all clear → continue</span><span>focus lost or mouse moved → pause and wait for resume</span><span>abort or ceiling → finish</span></div>
+    </li>
+    <li>
+      <h3>Park the cursor</h3>
+      <p>Move the pointer to a thin gutter at the edge of the region. This keeps hover highlights and message toolbars out of the pictures while still letting the wheel events land on the right pane.</p>
+    </li>
+    <li>
+      <h3>Wait for the view to settle</h3>
+      <p>Grab the region every 100 ms. The view is settled when two grabs in a row differ by less than a small threshold. This covers smooth-scroll animation, images loading in, and history being fetched. If it has not settled after 5 seconds, accept the frame anyway and flag it.</p>
+    </li>
+    <li>
+      <h3>Measure the shift from the previous frame</h3>
+      <p>Take a band from the previous frame and find where it now sits in the new frame. The vertical difference is the true shift in pixels. See the next section for how.</p>
+    </li>
+    <li class="decision">
+      <h3>Did the view actually move?</h3>
+      <div class="branch"><span class="ok">moved → save</span><span>shift is 0 → wait 1 s, 2 s, 4 s and re-check; still 0 after three tries means end of content</span><span>no confident match → save the frame whole and flag a gap</span></div>
+    </li>
+    <li>
+      <h3>Save the frame and its record</h3>
+      <p>Write a lossless PNG and append one line to <code>frames.jsonl</code>: index, time, measured shift, running position, match confidence, settle time, and any flags. The log is append-only so a crash loses at most one frame.</p>
+    </li>
+    <li>
+      <h3>Scroll one move</h3>
+      <p>Send the calibrated number of wheel steps to the region. If the measured shift has been drifting from the target, adjust the count for the next move. Then go back to the first step.</p>
+    </li>
+    <li>
+      <h3>Finish</h3>
+      <p>Write the stop reason and totals into <code>session.json</code>, play a sound, and print a summary with the count of flagged frames.</p>
+    </li>
+  </ol>
+  <p class="cap">Expected pace is roughly 1.5 to 2.5 seconds per frame, most of it waiting for the app. A thousand frames is on the order of half an hour. These are estimates until the first real run.</p>
+</section>
+
+<section id="overlap">
+  <span class="label">The core technique</span>
+  <h2>How overlap keeps the record complete</h2>
+  <p>Scrolling is not exact. The same wheel input moves a different number of pixels depending on the app, its zoom, and whether new content loaded above the view. So the tool never trusts the scroll amount. It scrolls less than a full screen, then measures what really happened by finding the repeated band.</p>
+  <div class="figure">
+    <div class="scroll">
+      <svg viewBox="0 0 640 300" role="img" aria-label="Three consecutive frames, each sharing a band of pixels with the one before it">
+        <defs>
+          <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <rect width="8" height="8" fill="var(--warn-soft)"></rect>
+            <line x1="0" y1="0" x2="0" y2="8" stroke="var(--warn)" stroke-width="2"></line>
+          </pattern>
+        </defs>
+        <!-- frame 1: y 20-140 -->
+        <rect x="40" y="20" width="150" height="120" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="6 4"></rect>
+        <text x="50" y="40">frame 1</text>
+        <!-- frame 2: y 110-230 -->
+        <rect x="230" y="110" width="150" height="120" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="6 4"></rect>
+        <rect x="230" y="110" width="150" height="30" fill="url(#hatch)" stroke="var(--warn)" stroke-width="1"></rect>
+        <text x="240" y="160">frame 2</text>
+        <!-- frame 3: y 200-290 (shorter move shown) -->
+        <rect x="420" y="170" width="150" height="120" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="6 4"></rect>
+        <rect x="420" y="170" width="150" height="60" fill="url(#hatch)" stroke="var(--warn)" stroke-width="1"></rect>
+        <text x="430" y="252">frame 3</text>
+        <!-- guides -->
+        <line x1="190" y1="110" x2="230" y2="110" stroke="var(--muted)" stroke-width="1"></line>
+        <line x1="190" y1="140" x2="230" y2="140" stroke="var(--muted)" stroke-width="1"></line>
+        <line x1="380" y1="170" x2="420" y2="170" stroke="var(--muted)" stroke-width="1"></line>
+        <line x1="380" y1="230" x2="420" y2="230" stroke="var(--muted)" stroke-width="1"></line>
+        <text x="40" y="165">shift 90 px</text>
+        <text x="230" y="255">shift 60 px</text>
+        <text x="420" y="160">hatched = already captured</text>
+      </svg>
+    </div>
+    <p class="cap">Each frame is placed at its measured position on one long strip. Hatched bands repeat the previous frame and are discarded at stitch time. The second move came up short, and the measurement caught it.</p>
+  </div>
+  <div class="two">
+    <div>
+      <h3>Measuring the shift</h3>
+      <ul>
+        <li>Cut a band about 120 px tall from the previous frame, on the side that should still be visible after the move.</li>
+        <li>Choose the band with the most detail. A blank band matches everywhere and tells you nothing.</li>
+        <li>Slide it over the new frame with template matching and take the best position.</li>
+        <li>Accept only if the match score is high and a second band agrees on the same shift.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>When matching fails</h3>
+      <ul>
+        <li>The move overshot and nothing repeats. Halve the step count and continue. Mark a possible gap at that position.</li>
+        <li>Content between the frames changed, such as an animated image. Retry with a band from a different height.</li>
+        <li>Never guess a shift. A flagged gap you can recapture is better than a silent hole.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="post">
+  <span class="label">Stage 4 and 5</span>
+  <h2>Stitch, tile, extract</h2>
+  <ol class="flow">
+    <li>
+      <h3>Place frames on one strip</h3>
+      <p>Using the recorded shifts, each frame contributes only its new rows. If you scrolled upward, the order is reversed here so the result reads oldest to newest.</p>
+    </li>
+    <li>
+      <h3>Cut tiles at message boundaries</h3>
+      <p>The strip is split into tiles of about 1,500 px tall. Cuts are only made on a row that is flat background colour across its whole width, so no message, image or code block is sliced in half. Each tile records which frames and strip positions it came from.</p>
+    </li>
+    <li>
+      <h3>Read each tile</h3>
+      <p>A reader turns one tile into a list of items: author, timestamp, message text, code blocks kept verbatim, links, and a one-line description of any image or diagram. The reader is a plug-in with two implementations, described under decisions.</p>
+    </li>
+    <li>
+      <h3>Merge and de-duplicate</h3>
+      <p>Items from all tiles are joined in order. Anything with the same author, timestamp and text as its neighbour is dropped. The result is <code>messages.jsonl</code>, one item per line, each pointing back to its tile.</p>
+    </li>
+    <li>
+      <h3>Write the notes</h3>
+      <p>A plain <code>transcript.md</code> is generated directly from the items. Optionally a second pass groups the transcript by topic into <code>study-notes.md</code> with headings, key points and the original code samples, each linked to the tile image it came from so you can check the source.</p>
+    </li>
+  </ol>
+</section>
+
+<section id="safety">
+  <span class="label">Control</span>
+  <h2>Staying in charge while it drives your mouse</h2>
+  <p>A program that sends input to your desktop needs an obvious off switch and should refuse to act when it is unsure where its input is going.</p>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>Guard</th><th>Behaviour</th></tr></thead>
+      <tbody>
+        <tr><td>Abort hotkey</td><td class="wrap"><code>Ctrl+Alt+Q</code> works globally and stops within one loop cycle. Frames already saved are kept.</td></tr>
+        <tr><td>Pause hotkey</td><td class="wrap"><code>Ctrl+Alt+P</code> toggles. On resume the tool re-matches against the last saved frame before continuing.</td></tr>
+        <tr><td>Focus check</td><td class="wrap">Before every scroll, confirm the foreground window is the target. If not, pause. It never scrolls a window you did not pick.</td></tr>
+        <tr><td>Hands-on detection</td><td class="wrap">If the mouse moves or a key is pressed that the tool did not send, pause.</td></tr>
+        <tr><td>Ceilings</td><td class="wrap">Default limits of 5,000 frames, 3 hours and 5 GB per session. All configurable.</td></tr>
+        <tr><td>Scroll only</td><td class="wrap">Version 1 sends wheel events and nothing else. No clicks, no typing. It cannot send a message or press a button by accident.</td></tr>
+        <tr><td>Local by default</td><td class="wrap">Capture and stitching use no network. Only the extraction stage can send images out, and only if you choose the cloud reader.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="edge">
+  <span class="label">What goes wrong</span>
+  <h2>Edge cases and how each is handled</h2>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>Situation</th><th>Handling</th></tr></thead>
+      <tbody>
+        <tr><td>Black screenshots</td><td class="wrap">GPU-rendered apps such as Discord often return black with the old capture method. Use Windows Graphics Capture, with desktop duplication as a fallback.</td></tr>
+        <tr><td>Display scaling</td><td class="wrap">Declare the process per-monitor DPI aware at startup so region coordinates and captured pixels agree at 125% or 150% scaling.</td></tr>
+        <tr><td>History loading</td><td class="wrap">Covered by the settle wait and by the three-try backoff before declaring the end.</td></tr>
+        <tr><td>GIFs and video</td><td class="wrap">They never settle. The settle check ignores small regions that keep changing if the rest of the frame is still.</td></tr>
+        <tr><td>Sticky headers</td><td class="wrap">Detected during calibration as rows that do not move, then masked.</td></tr>
+        <tr><td>Content shifts mid-run</td><td class="wrap">An image finishing its load can push everything down. Because shift is measured, not assumed, the strip position stays correct.</td></tr>
+        <tr><td>New messages arrive</td><td class="wrap">Only matters when scrolling down near the present. The tool stops at end of content, and a late arrival just becomes one more frame.</td></tr>
+        <tr><td>Collapsed content</td><td class="wrap">Spoilers, "show more", threads and small image previews need a click. Out of scope for version 1. Flagged frames show you where to look.</td></tr>
+        <tr><td>Long repeated blanks</td><td class="wrap">Large empty areas give weak matches. The band chooser avoids them and the second-band check rejects false matches.</td></tr>
+        <tr><td>Protected windows</td><td class="wrap">Some apps block capture and return black on purpose. The tool detects an all-black region at setup and tells you instead of running.</td></tr>
+        <tr><td>Crash or power loss</td><td class="wrap">Frames and the log are written as you go. <code>screenviewer resume</code> re-matches the current view to the last frame and carries on.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="stack">
+  <span class="label">Implementation</span>
+  <h2>Stack and files</h2>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>Job</th><th>Choice</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td>Language</td><td class="wrap">Python 3.12</td><td class="wrap">Best library coverage for imaging and Windows automation. Fast to change.</td></tr>
+        <tr><td>Capture</td><td class="wrap">Windows Graphics Capture, with <code>mss</code> as fallback</td><td class="wrap">Works with GPU-rendered windows.</td></tr>
+        <tr><td>Window info</td><td class="wrap"><code>pywin32</code></td><td class="wrap">Enumerate windows, read position, check foreground.</td></tr>
+        <tr><td>Input</td><td class="wrap">Win32 <code>SendInput</code> wheel events</td><td class="wrap">Same path as a real mouse wheel, so every app accepts it.</td></tr>
+        <tr><td>Matching</td><td class="wrap">OpenCV and NumPy</td><td class="wrap">Template matching and frame differencing.</td></tr>
+        <tr><td>Hotkeys</td><td class="wrap">Win32 <code>RegisterHotKey</code></td><td class="wrap">Global, works while another app has focus.</td></tr>
+        <tr><td>Region picker</td><td class="wrap">Small Tkinter overlay</td><td class="wrap">Ships with Python. One transparent window with a drag rectangle.</td></tr>
+        <tr><td>Interface</td><td class="wrap">Command line first</td><td class="wrap">Smallest thing that works. A tray app can wrap it later.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Code layout</h3>
+<pre>Screen Viewer Program/
+  screenviewer/
+    cli.py          commands: new, resume, stitch, extract, notes
+    targeting.py    window list, region overlay
+    capture.py      grab a region of a window as an array
+    scroller.py     send wheel steps, park cursor
+    settle.py       wait until the view stops changing
+    overlap.py      measure shift between two frames
+    calibrate.py    step size and fixed-row detection
+    loop.py         the capture state machine
+    guard.py        hotkeys, focus check, ceilings
+    stitch.py       strip assembly and tile cutting
+    extract/        reader plug-ins and merge
+    profiles/       per-app defaults (discord.toml, browser.toml)
+  captures/         one folder per session
+  tests/            recorded frame pairs for overlap and settle</pre>
+
+  <h3>What one session leaves on disk</h3>
+<pre>captures/2026-10-08_discord-course-notes/
+  session.json      window, region, scaling, step, direction, stop reason
+  frames/           000001.png, 000002.png ...
+  frames.jsonl      one record per frame
+  tiles/            0001.png, 0002.png ...
+  tiles.jsonl       tile to frame mapping
+  messages.jsonl    extracted items
+  transcript.md
+  study-notes.md</pre>
+  <p class="cap">Loop states: idle, armed, capturing, paused, finishing, done or aborted. Only capturing sends input.</p>
+</section>
+
+<section id="build">
+  <span class="label">Order of work</span>
+  <h2>Build order</h2>
+  <p>Each milestone ends with something you can run on your Discord channel and judge by eye.</p>
+  <ol class="flow">
+    <li><h3>Capture one region</h3><p>Pick a window, draw a region, save one correct PNG. Proves the capture method and scaling are right. This is where black-screenshot problems show up.</p></li>
+    <li><h3>Blind scroll loop</h3><p>Scroll a fixed amount, wait a fixed time, save. Add the abort hotkey and focus check now, before anything runs unattended.</p></li>
+    <li><h3>Settle and overlap</h3><p>Replace the fixed wait with settle detection and the fixed amount with measured shift. Add calibration and end detection. After this the capture stage is finished.</p></li>
+    <li><h3>Stitch and tile</h3><p>Build the strip and cut tiles. Check by eye that no message is duplicated or cut.</p></li>
+    <li><h3>Extract</h3><p>One reader, the merge step, and the transcript. Compare 50 messages against the source by hand.</p></li>
+    <li><h3>Notes and comfort</h3><p>Study-notes pass, resume, app profiles, pause on mouse movement, the summary report.</p></li>
+    <li><h3>Later, if wanted</h3><p>Click-to-expand for spoilers and threads, horizontal scrolling, a tray interface, a queue of several channels.</p></li>
+  </ol>
+</section>
+
+<section id="discord">
+  <span class="label">Specific to your example</span>
+  <h2>Two things to know about Discord</h2>
+  <div class="note">
+    <p><strong>Terms of service.</strong> Discord's terms restrict automating a normal user account. This tool does not use Discord's API or modify the client. It scrolls and photographs the way you would by hand, at reading pace, on a server you own. The risk is small, and it is yours to weigh.</p>
+    <p><strong>There is a more exact route for a server you own.</strong> You can add your own bot to the server with permission to read message history and export every message as text through the official API. That gives exact text, timestamps and attachment files with no reading errors. The screen tool is still the right build if you want one method that works across any app, or if the material is mostly images and layout. For Discord alone, the bot export is more accurate and the two can share the same notes stage.</p>
+  </div>
+</section>
+
+<section id="decisions">
+  <span class="label">Needed from you</span>
+  <h2>Three decisions before building</h2>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>Decision</th><th>Options</th><th>Recommendation</th></tr></thead>
+      <tbody>
+        <tr><td class="wrap">How tiles are read</td><td class="wrap"><strong>Cloud vision model:</strong> handles code blocks, tables, diagrams and layout well; tiles leave your machine and each one costs a little.<br><strong>Local OCR</strong> (Windows built-in or Tesseract): private and free; plain text only, weaker on code and structure.</td><td class="wrap">Build both behind one interface. Start with the vision model for quality, since this is your own learning material. Keep local OCR for anything sensitive.</td></tr>
+        <tr><td class="wrap">Interface</td><td class="wrap">Command line with a region overlay, or a small windowed app.</td><td class="wrap">Command line first. Add a window only once the loop is proven.</td></tr>
+        <tr><td class="wrap">Discord path</td><td class="wrap">Screen capture only, or screen capture plus a bot export for Discord.</td><td class="wrap">Build the screen tool as planned. Add the bot export later if reading accuracy on Discord disappoints.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+</div>
