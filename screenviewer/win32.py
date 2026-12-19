@@ -15,7 +15,7 @@ MOUSEEVENTF_WHEEL = 0x0800
 WHEEL_DELTA = 120
 WM_HOTKEY = 0x0312
 WM_QUIT = 0x0012
-MOD_ALT, MOD_CONTROL, MOD_NOREPEAT = 0x0001, 0x0002, 0x4000
+MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MOD_NOREPEAT = 0x0001, 0x0002, 0x0004, 0x0008, 0x4000
 DWMWA_CLOAKED = 14
 SW_RESTORE = 9
 VK_MENU = 0x12
@@ -91,6 +91,13 @@ def list_windows():
     return found
 
 
+def window_title(hwnd):
+    length = user32.GetWindowTextLengthW(hwnd)
+    title = ctypes.create_unicode_buffer(length + 1)
+    user32.GetWindowTextW(hwnd, title, length + 1)
+    return title.value
+
+
 def window_exists(hwnd):
     return bool(user32.IsWindow(hwnd))
 
@@ -138,8 +145,36 @@ def wheel(notches):
     user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(INPUT))
 
 
+MODIFIERS = {"ctrl": MOD_CONTROL, "alt": MOD_ALT, "shift": MOD_SHIFT, "win": MOD_WIN}
+NAMED_KEYS = {"pause": 0x13, "scrolllock": 0x91, "insert": 0x2D, "home": 0x24, "end": 0x23,
+              "pageup": 0x21, "pagedown": 0x22, "printscreen": 0x2C}
+
+
+def parse_hotkey(spec):
+    """'F13', 'ctrl+alt+s', or a bare letter (meaning Ctrl+Alt+letter). Returns (modifiers, vk)."""
+    if len(spec) == 1:
+        return MOD_CONTROL | MOD_ALT, ord(spec.upper())
+    *mods, key = [part.strip().lower() for part in spec.split("+")]
+    try:
+        modifiers = sum(MODIFIERS[m] for m in mods)
+    except KeyError as error:
+        raise ValueError(f"unknown modifier {error.args[0]!r} in {spec!r}") from None
+    if key.startswith("f") and key[1:].isdigit() and 1 <= int(key[1:]) <= 24:
+        vk = 0x70 + int(key[1:]) - 1
+    elif len(key) == 1 and key.isalnum():
+        vk = ord(key.upper())
+    elif key in NAMED_KEYS:
+        vk = NAMED_KEYS[key]
+    else:
+        raise ValueError(f"unknown key {key!r} in {spec!r}")
+    return modifiers, vk
+
+
 class Hotkeys:
-    """Global Ctrl+Alt+<letter> hotkeys, each bound to a callback run on a listener thread."""
+    """Global hotkeys, each bound to a callback run on a listener thread.
+
+    Keys are specs for parse_hotkey; a bare letter means Ctrl+Alt+letter.
+    """
 
     def __init__(self, bindings):
         self._bindings = list(bindings.items())
@@ -161,9 +196,10 @@ class Hotkeys:
     def _listen(self):
         # RegisterHotKey delivers to the registering thread, so register and pump here.
         self._thread_id = kernel32.GetCurrentThreadId()
-        for hotkey_id, (letter, _) in enumerate(self._bindings):
-            if not user32.RegisterHotKey(None, hotkey_id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, ord(letter)):
-                self.failed.append(letter)
+        for hotkey_id, (spec, _) in enumerate(self._bindings):
+            modifiers, vk = parse_hotkey(spec)
+            if not user32.RegisterHotKey(None, hotkey_id, modifiers | MOD_NOREPEAT, vk):
+                self.failed.append(spec)
         self._ready.set()
         message = wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:

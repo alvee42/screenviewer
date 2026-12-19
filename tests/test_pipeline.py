@@ -157,3 +157,108 @@ def test_tiles_cut_on_blank_rows_except_inside_the_image(page):
 def test_calibration_refuses_when_nothing_scrolls(page):
     with pytest.raises(CalibrationError):
         calibrate(FakeView(page, y=len(page) - VIEW_HEIGHT), "down", settle)
+
+
+class HandScrolledView(FakeView):
+    """A viewport the 'user' scrolls along a script of per-poll steps."""
+
+    def __init__(self, page, y, steps):
+        super().__init__(page, y=y)
+        self.steps = list(steps)
+
+    def step(self):
+        self.y = max(0, min(len(self.page) - VIEW_HEIGHT, self.y + self.steps.pop(0)))
+
+
+def watch(view):
+    from screenviewer.watch import Watcher
+    session = Session.create(tempfile.mkdtemp(), "watch", {})
+    watcher = Watcher(view, session, log=lambda _: None)
+    seen = [view.y]
+    watcher.poll()
+    while view.steps:
+        view.step()
+        seen.append(view.y)
+        watcher.poll()
+    frames, gaps = watcher.finish()
+    stitch(session.dir, log=lambda _: None)
+    tiles = read_jsonl(session.dir / "tiles.jsonl")
+    strip = np.vstack([read_png(session.dir / "tiles" / t["file"]) for t in tiles])
+    return session, frames, gaps, strip, min(seen), max(seen)
+
+
+def test_hand_scrolling_up_with_pauses_rebuilds_what_was_seen(page):
+    rng = random.Random(3)
+    steps = []
+    for _ in range(25):
+        steps += [-rng.randint(30, 160) for _ in range(rng.randint(2, 8))] + [0, 0, 0]
+    view = HandScrolledView(page, len(page) - VIEW_HEIGHT, steps)
+    session, frames, gaps, strip, low, high = watch(view)
+    assert gaps == 0
+    assert np.array_equal(strip, page[low : high + VIEW_HEIGHT])
+    assert frames < len(steps) / 2  # it saves when there is new content, not every poll
+
+
+def test_hand_scrolling_both_ways(page):
+    steps = [120] * 30 + [0, 0, 0] + [-90] * 20 + [0, 0, 0] + [150] * 25
+    view = HandScrolledView(page, 2000, steps)
+    _, _, gaps, strip, low, high = watch(view)
+    assert gaps == 0
+    assert np.array_equal(strip, page[low : high + VIEW_HEIGHT])
+
+
+def test_scrolling_too_fast_is_flagged(page):
+    view = HandScrolledView(page, 1000, [100, 100, 1500, 100, 0, 0, 0])
+    session, _, gaps, _, _, _ = watch(view)
+    assert gaps == 1
+    assert any("gap" in f["flags"] for f in read_jsonl(session.dir / "frames.jsonl"))
+
+
+def test_parse_hotkey():
+    from screenviewer.win32 import MOD_ALT, MOD_CONTROL, MOD_SHIFT, parse_hotkey
+    assert parse_hotkey("F13") == (0, 0x7C)
+    assert parse_hotkey("ctrl+alt+s") == (MOD_CONTROL | MOD_ALT, ord("S"))
+    assert parse_hotkey("Q") == (MOD_CONTROL | MOD_ALT, ord("Q"))
+    assert parse_hotkey("ctrl+shift+f9") == (MOD_CONTROL | MOD_SHIFT, 0x78)
+    with pytest.raises(ValueError):
+        parse_hotkey("hyper+x")
+
+
+class PopupView(HandScrolledView):
+    """Dims the whole view for a few polls, like Discord's image preview."""
+
+    def __init__(self, page, y, steps, popup_polls):
+        super().__init__(page, y, steps)
+        self.popup_polls, self.polls = set(popup_polls), 0
+
+    def step(self):
+        super().step()
+        self.polls += 1
+
+    def grab(self):
+        frame = super().grab()
+        if self.polls in self.popup_polls:
+            frame = (frame * 0.3).astype(np.uint8)
+            frame[200:500, 150:500] = 200 - self.polls  # the preview, changing as it animates
+        return frame
+
+
+def test_image_preview_popup_is_not_a_gap(page):
+    steps = [120] * 10 + [0] * 8 + [120] * 10
+    view = PopupView(page, 2000, steps, popup_polls=range(11, 17))
+    session, _, gaps, strip, low, high = watch(view)
+    assert gaps == 0
+    assert np.array_equal(strip, page[low : high + VIEW_HEIGHT])
+
+
+def test_pinned_banner_does_not_break_matching(page):
+    # Discord's "New messages since..." bar stays put while the messages scroll under it.
+    # (The narrower "Jump to present" pill still spoils the rows it covers; trim it out of the region.)
+    def overlay(frame):
+        frame = frame.copy()
+        frame[:34] = (230, 120, 80)
+        cv2.putText(frame, "New messages since 1:00 AM   Mark As Read", (20, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1)
+        return frame
+    a = overlay(page[3000 : 3000 + VIEW_HEIGHT])
+    b = overlay(page[3500 : 3500 + VIEW_HEIGHT])
+    assert measure_shift(a, b, "down").shift == 500

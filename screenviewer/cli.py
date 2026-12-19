@@ -1,5 +1,7 @@
-"""Command line: windows, snap, new, stitch."""
+"""Command line: windows, snap, new, watch, stitch."""
 import argparse
+import queue
+import sys
 import time
 import winsound
 from datetime import datetime
@@ -13,10 +15,12 @@ from .session import Session, read_jsonl, write_png
 from .settle import wait_settled
 from .stitch import stitch
 from .view import WindowView
+from .watch import POLL, Watcher
 
 CAPTURES = Path(__file__).resolve().parent.parent / "captures"
 BLACK_LEVEL = 8
 COUNTDOWN = 3
+BACKUP_HOTKEY = "ctrl+alt+s"
 
 
 def _target(args):
@@ -105,11 +109,94 @@ def cmd_new(args):
     print(f"Session folder: {session.dir}")
 
 
+def channel_name(title):
+    """'#general | My Server - Discord' -> 'general'; other titles are used as they are."""
+    return title.split(" | ")[0].lstrip("#").strip() or "session"
+
+
+def cmd_watch(args):
+    """Wait in the background; the hotkey starts and stops hand-scrolled sessions."""
+    keys = [args.hotkey] if args.hotkey.lower() == BACKUP_HOTKEY else [args.hotkey, BACKUP_HOTKEY]
+    try:
+        for key in keys:
+            win32.parse_hotkey(key)
+    except ValueError as error:
+        raise SystemExit(f"Bad --hotkey: {error}")
+    view, title = _target(args)
+
+    events = queue.Queue()
+    bindings = {key: (lambda: events.put("toggle")) for key in keys}
+    bindings["Q"] = lambda: events.put("quit")
+    hotkeys = win32.Hotkeys(bindings).start()
+    working = [key for key in keys if key not in hotkeys.failed]
+    for key in hotkeys.failed:
+        print(f"Could not register {key}; another program holds it.")
+    if not working or "Q" in hotkeys.failed:
+        hotkeys.stop()
+        raise SystemExit("Need a working start/stop key and Ctrl+Alt+Q to run.")
+
+    print()
+    print(f"Ready. Press {' or '.join(k.upper() for k in working)} to start a session, "
+          "scroll at your own pace, press it again to stop.")
+    print("Ctrl+Alt+Q quits. Leave this window open in the background.")
+    watcher = session = None
+
+    def start():
+        nonlocal watcher, session
+        current = win32.window_title(view.hwnd)
+        session = Session.create(CAPTURES, f"{args.name or channel_name(current)} {datetime.now():%H%M%S}", {
+            "window": current,
+            "region": list(view.region),
+            "direction": "manual",
+            "started": datetime.now().isoformat(timespec="seconds"),
+        })
+        watcher = Watcher(view, session, active=view.is_foreground,
+                          warn=lambda: winsound.Beep(300, 120))
+        winsound.Beep(880, 120)
+        print(f"Recording into {session.dir.name}. Scroll away.")
+
+    def finish():
+        nonlocal watcher, session
+        frames, gaps = watcher.finish()
+        session.update(stopped="hotkey", ended=datetime.now().isoformat(timespec="seconds"))
+        winsound.Beep(523, 100)
+        winsound.Beep(392, 160)
+        print(f"Stopped. {frames} screenshots" + (f", {gaps} possible gaps." if gaps else "."))
+        if frames:
+            stitch(session.dir)
+        print(f"Saved to {session.dir}")
+        print(f"Press {working[0].upper()} for another session, or Ctrl+Alt+Q to quit.")
+        watcher = session = None
+
+    try:
+        while True:
+            try:
+                event = events.get(timeout=POLL if watcher else 0.5)
+            except queue.Empty:
+                event = None
+            if event == "quit":
+                break
+            if event == "toggle":
+                start() if watcher is None else finish()
+            elif watcher is not None and view.exists():
+                watcher.poll()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if watcher is not None:
+            finish()
+        hotkeys.stop()
+    print("Bye.")
+
+
 def cmd_stitch(args):
     stitch(args.session)
 
 
 def main(argv=None):
+    # Window titles (Discord channels especially) carry emoji the legacy console codepage can't print.
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(errors="replace")
     win32.set_dpi_aware()
     parser = argparse.ArgumentParser(prog="screenviewer", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -133,6 +220,13 @@ def main(argv=None):
     new.add_argument("--max-minutes", type=float, default=180)
     new.add_argument("--max-gb", type=float, default=5)
     new.set_defaults(run=cmd_new)
+
+    watch = commands.add_parser("watch", help="hotkey starts/stops sessions while you scroll by hand")
+    watch.add_argument("name", nargs="?", help="session folder name; default is the Discord channel")
+    add_target_options(watch)
+    watch.add_argument("--hotkey", default="F13",
+                       help="start/stop key, e.g. F13 (default) or ctrl+shift+f9; Ctrl+Alt+S always works too")
+    watch.set_defaults(run=cmd_watch)
 
     restitch = commands.add_parser("stitch", help="rebuild the tiles of an existing session")
     restitch.add_argument("session", help="path to the session folder")
